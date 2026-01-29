@@ -286,7 +286,7 @@ export class LogsIngestionConsumer {
                     const logsSettings = team?.logs_settings || {}
 
                     // Extract settings with defaults
-                    const jsonParse = logsSettings.json_parse_logs ?? true
+                    const jsonParse = logsSettings.json_parse_logs ?? false
                     const retentionDays = logsSettings.retention_days ?? 15
 
                     // If json-parse is enabled, decode the AVRO message, parse body as JSON,
