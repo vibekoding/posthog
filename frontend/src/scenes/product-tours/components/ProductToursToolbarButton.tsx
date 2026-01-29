@@ -17,6 +17,7 @@ interface ToolbarButtonProps {
     type?: 'primary' | 'secondary' | 'tertiary'
     size?: 'xsmall' | 'small' | 'medium' | 'large'
     saveFirst?: boolean
+    label?: JSX.Element
 }
 
 const MODE_CONFIG: Record<
@@ -43,6 +44,7 @@ export function ProductToursToolbarButton({
     type = 'secondary',
     size = 'small',
     saveFirst = false,
+    label,
 }: ToolbarButtonProps): JSX.Element {
     const { pendingToolbarOpen, isToolbarModalOpen } = useValues(productTourLogic({ id: tourId }))
     const { openToolbarModal, closeToolbarModal, submitAndOpenToolbar } = useActions(productTourLogic({ id: tourId }))
@@ -56,7 +58,7 @@ export function ProductToursToolbarButton({
                 onClick={saveFirst ? submitAndOpenToolbar : openToolbarModal}
                 loading={pendingToolbarOpen}
             >
-                {config.label}
+                {label ? label : config.label}
             </LemonButton>
             <LemonModal
                 title={config.title}

@@ -7,8 +7,14 @@ import { findElement } from 'posthog-js/dist/element-inference'
 import { lemonToast } from 'lib/lemon-ui/LemonToast'
 import { uuid } from 'lib/utils'
 import { ProductTourEvent } from 'scenes/product-tours/constants'
+import { DEFAULT_APPEARANCE } from 'scenes/product-tours/editor/TourSettingsPanel'
 import { prepareStepForRender, prepareStepsForRender } from 'scenes/product-tours/editor/generateStepHtml'
-import { createDefaultStep, getDefaultStepContent } from 'scenes/product-tours/stepUtils'
+import {
+    createDefaultStep,
+    getDefaultStepContent,
+    hasElementTarget,
+    hasIncompleteTargeting,
+} from 'scenes/product-tours/stepUtils'
 import { urls } from 'scenes/urls'
 
 import { toolbarLogic } from '~/toolbar/bar/toolbarLogic'
@@ -75,19 +81,6 @@ function tourToForm(tour: ProductTour): TourForm {
 function isToolbarElement(element: HTMLElement): boolean {
     const toolbar = document.getElementById(TOOLBAR_ID)
     return toolbar?.contains(element) ?? false
-}
-
-export function hasValidSelector(step: TourStep): boolean {
-    if (step.type !== 'element') {
-        return true
-    }
-    if (step.useManualSelector && !step.selector) {
-        return false
-    }
-    if (!step.useManualSelector && !step.inferenceData) {
-        return false
-    }
-    return true
 }
 
 /** Get the DOM element for a step, checking cached ref is still valid */
@@ -177,6 +170,7 @@ export const productToursLogic = kea<productToursLogicType>([
             index,
             trigger,
         }),
+        clearStepTargeting: (index: number) => ({ index }),
 
         // Tour CRUD
         selectTour: (id: string | null) => ({ id }),
@@ -324,7 +318,7 @@ export const productToursLogic = kea<productToursLogicType>([
                     return { name: 'A tour with this name already exists' }
                 }
 
-                const stepErrors = steps.map((s) => (hasValidSelector(s) ? {} : { selector: 'Missing selector' }))
+                const stepErrors = steps.map((s) => (hasIncompleteTargeting(s) ? { selector: 'Missing selector' } : {}))
                 if (stepErrors.some((e) => Object.keys(e).length > 0)) {
                     return { steps: stepErrors }
                 }
@@ -349,6 +343,8 @@ export const productToursLogic = kea<productToursLogicType>([
                     name,
                     content: {
                         // Preserve existing content fields (appearance, conditions) when updating
+                        // For new tours, include default appearance
+                        appearance: DEFAULT_APPEARANCE,
                         ...existingTour?.content,
                         steps: stepsForApi,
                         step_order_history: stepOrderHistory,
@@ -448,7 +444,7 @@ export const productToursLogic = kea<productToursLogicType>([
                     return null
                 }
                 const step = tourForm.steps[expandedStepIndex]
-                if (!step || step.type !== 'element') {
+                if (!step || !hasElementTarget(step)) {
                     return null
                 }
                 const element = getStepElement(step)
@@ -507,7 +503,7 @@ export const productToursLogic = kea<productToursLogicType>([
 
             const newStep: TourStep = {
                 id: existingStep?.id ?? uuid(),
-                type: 'element',
+                type: 'modal',
                 selector,
                 content: existingStep?.content ?? getDefaultStepContent(),
                 element,
@@ -548,31 +544,13 @@ export const productToursLogic = kea<productToursLogicType>([
             }
             const steps = [...(values.tourForm.steps || [])]
             const step = steps[index]
-            if (!step || step.type !== 'element') {
+            if (!step || !hasElementTarget(step)) {
                 return
             }
 
-            if (useManual) {
-                // switching from auto -> manual, wipe inference data and screenshot.
-                // this prevents stale data down the line
-                steps[index] = {
-                    ...step,
-                    useManualSelector: true,
-                    inferenceData: undefined,
-                    screenshotMediaId: undefined,
-                    element: undefined,
-                }
-            } else {
-                // switching from manual -> auto: wipe selector data, prompt for re-selection
-                steps[index] = {
-                    ...step,
-                    useManualSelector: false,
-                    selector: undefined,
-                    inferenceData: undefined,
-                    screenshotMediaId: undefined,
-                    element: undefined,
-                }
-                actions.setEditorState({ mode: 'selecting', stepIndex: index })
+            steps[index] = {
+                ...step,
+                useManualSelector: useManual,
             }
             actions.setTourFormValue('steps', steps)
         },
@@ -582,7 +560,7 @@ export const productToursLogic = kea<productToursLogicType>([
             }
             const steps = [...(values.tourForm.steps || [])]
             const step = steps[index]
-            if (!step || step.type !== 'element') {
+            if (!step || !hasElementTarget(step)) {
                 return
             }
             steps[index] = { ...step, selector, element: undefined }
@@ -598,6 +576,26 @@ export const productToursLogic = kea<productToursLogicType>([
                 return
             }
             steps[index] = { ...step, progressionTrigger: trigger }
+            actions.setTourFormValue('steps', steps)
+        },
+        clearStepTargeting: ({ index }) => {
+            if (!values.tourForm) {
+                return
+            }
+            const steps = [...(values.tourForm.steps || [])]
+            const step = steps[index]
+            if (!step) {
+                return
+            }
+            steps[index] = {
+                ...step,
+                type: 'modal',
+                selector: undefined,
+                inferenceData: undefined,
+                screenshotMediaId: undefined,
+                useManualSelector: undefined,
+                element: undefined,
+            }
             actions.setTourFormValue('steps', steps)
         },
         newTour: () => {
@@ -634,11 +632,11 @@ export const productToursLogic = kea<productToursLogicType>([
                 return
             }
 
-            // Check if the first element step's target exists on this page
-            const firstElementStep = tourForm.steps.find((step) => step.type === 'element' && step.selector)
+            // Check if the first element-targeted step's target exists on this page
+            const firstElementStep = tourForm.steps.find((step) => hasElementTarget(step))
             if (firstElementStep && !getStepElement(firstElementStep)) {
                 // eslint-disable-next-line no-alert
-                alert(
+                lemonToast.error(
                     "Can't preview tour: the first step targets an element not found on this page.\n\nNavigate to a page where this element exists, or update the selector."
                 )
                 return
@@ -803,7 +801,7 @@ export const productToursLogic = kea<productToursLogicType>([
                     const steps = values.tourForm.steps
                     for (let i = 0; i < steps.length; i++) {
                         const step = steps[i]
-                        if (step.type !== 'element') {
+                        if (!hasElementTarget(step)) {
                             continue
                         }
                         const stepElement = getStepElement(step)
