@@ -71,9 +71,6 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
         }
         return () => {
             controller.abort()
-            if (img) {
-                img.src = ''
-            }
         }
     }, [gravatarUrl])
 
