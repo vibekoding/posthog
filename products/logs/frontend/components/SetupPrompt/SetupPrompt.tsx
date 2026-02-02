@@ -115,7 +115,11 @@ const NoLogsPrompt = ({ className }: { className?: string }): JSX.Element | null
                                         intent_context: ProductIntentContext.LOGS_DOCS_VIEWED,
                                     })
                                 }}
-                                icon={image ? <img src={image} alt={name} className="w-5 h-5" /> : undefined}
+                                icon={
+                                    image ? (
+                                        <img src={image} alt="" aria-hidden="true" className="w-5 h-5" />
+                                    ) : undefined
+                                }
                             >
                                 {name}
                             </LemonButton>
