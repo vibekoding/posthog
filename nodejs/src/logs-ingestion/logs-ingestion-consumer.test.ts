@@ -635,7 +635,7 @@ describe('LogsIngestionConsumer', () => {
         it('should allow messages when not quota limited', async () => {
             jest.mocked(hub.quotaLimiting.isTeamTokenQuotaLimited).mockResolvedValue(false)
 
-            const messages = createKafkaMessages([createLogMessage()], {
+            const messages = await createKafkaMessages([createLogMessage()], {
                 token: team.api_token,
                 bytes_uncompressed: '1024',
                 record_count: '5',
@@ -652,7 +652,7 @@ describe('LogsIngestionConsumer', () => {
         it('should drop messages when quota limited', async () => {
             jest.mocked(hub.quotaLimiting.isTeamTokenQuotaLimited).mockResolvedValue(true)
 
-            const messages = createKafkaMessages([createLogMessage()], {
+            const messages = await createKafkaMessages([createLogMessage()], {
                 token: team.api_token,
                 bytes_uncompressed: '1024',
                 record_count: '5',
@@ -669,21 +669,21 @@ describe('LogsIngestionConsumer', () => {
             jest.mocked(hub.quotaLimiting.isTeamTokenQuotaLimited).mockResolvedValue(false)
 
             const messages = [
-                ...createKafkaMessages([createLogMessage()], {
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token,
                     bytes_uncompressed: '100',
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token,
                     bytes_uncompressed: '200',
                     record_count: '2',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team2.api_token,
                     bytes_uncompressed: '300',
                     record_count: '3',
-                }),
+                })),
             ]
 
             const parsed = await consumer['_parseKafkaBatch'](messages)
@@ -699,16 +699,16 @@ describe('LogsIngestionConsumer', () => {
             })
 
             const messages = [
-                ...createKafkaMessages([createLogMessage()], {
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token,
                     bytes_uncompressed: '100',
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team2.api_token,
                     bytes_uncompressed: '200',
                     record_count: '2',
-                }),
+                })),
             ]
 
             const parsed = await consumer['_parseKafkaBatch'](messages)
@@ -723,7 +723,7 @@ describe('LogsIngestionConsumer', () => {
         it('should increment dropped counter when quota limited', async () => {
             jest.mocked(hub.quotaLimiting.isTeamTokenQuotaLimited).mockResolvedValue(true)
 
-            const messages = createKafkaMessages([createLogMessage(), createLogMessage()], {
+            const messages = await createKafkaMessages([createLogMessage(), createLogMessage()], {
                 token: team.api_token,
             })
 
@@ -737,7 +737,7 @@ describe('LogsIngestionConsumer', () => {
     describe('filterRateLimitedMessages', () => {
         it('should return allowed messages', async () => {
             const logData = createLogMessage()
-            const messages = createKafkaMessages([logData], {
+            const messages = await createKafkaMessages([logData], {
                 token: team.api_token,
                 bytes_uncompressed: '1024',
                 record_count: '5',
@@ -760,16 +760,16 @@ describe('LogsIngestionConsumer', () => {
             consumer = await createLogsIngestionConsumer(hub)
 
             const messages = [
-                ...createKafkaMessages([createLogMessage()], {
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token,
                     bytes_uncompressed: '512', // Fits in bucket
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token,
                     bytes_uncompressed: '2048', // Exceeds remaining bucket
                     record_count: '5',
-                }),
+                })),
             ]
 
             const parsed = await consumer['_parseKafkaBatch'](messages)
@@ -789,16 +789,16 @@ describe('LogsIngestionConsumer', () => {
             })
 
             const messages = [
-                ...createKafkaMessages([createLogMessage()], {
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token, // quota limited - should be dropped before rate limiter
                     bytes_uncompressed: '100',
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team2.api_token, // not quota limited - goes to rate limiter
                     bytes_uncompressed: '200',
                     record_count: '2',
-                }),
+                })),
             ]
 
             const result = await consumer.processKafkaBatch(messages)
@@ -826,21 +826,21 @@ describe('LogsIngestionConsumer', () => {
             })
 
             const messages = [
-                ...createKafkaMessages([createLogMessage()], {
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token, // quota limited
                     bytes_uncompressed: '100',
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team2.api_token, // passes quota, fits in rate limit bucket
                     bytes_uncompressed: '500',
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team2.api_token, // passes quota, but exceeds rate limit
                     bytes_uncompressed: '2000',
                     record_count: '2',
-                }),
+                })),
             ]
 
             const result = await consumer.processKafkaBatch(messages)
@@ -861,16 +861,16 @@ describe('LogsIngestionConsumer', () => {
             })
 
             const messages = [
-                ...createKafkaMessages([createLogMessage()], {
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token, // quota limited - dropped
                     bytes_uncompressed: '100',
                     record_count: '1',
-                }),
-                ...createKafkaMessages([createLogMessage()], {
+                })),
+                ...(await createKafkaMessages([createLogMessage()], {
                     token: team2.api_token, // allowed
                     bytes_uncompressed: '200',
                     record_count: '2',
-                }),
+                })),
             ]
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
@@ -979,7 +979,8 @@ describe('LogsIngestionConsumer', () => {
             ]
 
             const parsed = await consumer['_parseKafkaBatch'](messages)
-            const { rateLimiterAllowedMessages, rateLimiterDroppedMessages } = await consumer['filterRateLimitedMessages'](parsed)
+            const { rateLimiterAllowedMessages, rateLimiterDroppedMessages } =
+                await consumer['filterRateLimitedMessages'](parsed)
 
             expect(rateLimiterAllowedMessages).toHaveLength(1)
             expect(rateLimiterDroppedMessages).toHaveLength(5)
