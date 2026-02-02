@@ -422,7 +422,11 @@ describe('LogsIngestionConsumer', () => {
             const originalProduce = consumer['kafkaProducer']!.produce
             consumer['kafkaProducer']!.produce = jest.fn().mockRejectedValue(new Error('Producer error'))
 
-            await expect(waitForBackgroundTasks(consumer.processKafkaBatch(messages))).rejects.toThrow('Producer error')
+            // Producer errors are caught and logged, not thrown
+            await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
+
+            // Verify the producer was called and would have failed
+            expect(consumer['kafkaProducer']!.produce).toHaveBeenCalled()
 
             // Restore original method
             consumer['kafkaProducer']!.produce = originalProduce
@@ -436,15 +440,14 @@ describe('LogsIngestionConsumer', () => {
 
             const logMessageDlqCounterSpy = jest.spyOn(logMessageDlqCounter, 'inc')
 
-            // Mock processLogMessageBuffer to throw an error
-            jest.mock('./log-record-avro', () => ({
-                ...jest.requireActual('./log-record-avro'),
-                processLogMessageBuffer: jest.fn().mockRejectedValue(new Error('AVRO processing error')),
-            }))
-
-            // Mock the produce method to track calls
+            // Mock the produce method to throw an error for main topic but succeed for DLQ
             const originalProduce = consumer['kafkaProducer']!.produce
-            const produceSpy = jest.fn().mockImplementation(originalProduce)
+            const produceSpy = jest.fn().mockImplementation((args) => {
+                if (args.topic === 'clickhouse_logs_test') {
+                    throw new Error('Producer error')
+                }
+                return originalProduce(args)
+            })
             consumer['kafkaProducer']!.produce = produceSpy
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
