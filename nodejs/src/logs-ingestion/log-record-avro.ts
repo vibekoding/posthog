@@ -39,6 +39,9 @@ export async function decodeLogRecords(buffer: Buffer): Promise<[avro.Type | und
             })
 
             const stream = new Readable()
+            stream.on('error', (err: Error) => {
+                reject(err)
+            })
             stream.push(buffer)
             stream.push(null)
             stream.pipe(decoder)
