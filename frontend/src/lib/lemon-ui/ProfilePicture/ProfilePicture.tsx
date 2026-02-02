@@ -38,13 +38,21 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
     const imgRef = useRef<HTMLImageElement>(null)
 
     useEffect(() => {
+        const controller = new AbortController()
+        const img = imgRef.current
+        if (img) {
+            const onLoad = (): void => setGravatarLoaded(true)
+            const onError = (): void => setGravatarLoaded(false)
+            img.addEventListener('load', onLoad, { signal: controller.signal })
+            img.addEventListener('error', onError, { signal: controller.signal })
+        }
         return () => {
-            // Cancel any pending image load on unmount to prevent detached event listeners
-            if (imgRef.current) {
-                imgRef.current.src = ''
+            controller.abort()
+            if (img) {
+                img.src = ''
             }
         }
-    }, [])
+    }, [gravatarUrl])
 
     let email = user?.email
 
@@ -99,8 +107,6 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
                     loading="lazy"
                     title={title || `This is the Gravatar for ${combinedNameAndEmail}`}
                     alt=""
-                    onError={() => setGravatarLoaded(false)}
-                    onLoad={() => setGravatarLoaded(true)}
                 />
             ) : null}
         </span>
