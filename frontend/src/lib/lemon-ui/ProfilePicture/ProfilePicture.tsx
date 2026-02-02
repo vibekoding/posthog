@@ -3,7 +3,7 @@ import './ProfilePicture.scss'
 import clsx from 'clsx'
 import { useValues } from 'kea'
 import md5 from 'md5'
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { HedgehogBuddyProfile } from 'lib/components/HedgehogBuddy/HedgehogBuddyRender'
 import { fullName, inStorybookTestRunner } from 'lib/utils'
@@ -35,6 +35,16 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
 ) {
     const { user: currentUser } = useValues(userLogic)
     const [gravatarLoaded, setGravatarLoaded] = useState<boolean | undefined>()
+    const imgRef = useRef<HTMLImageElement>(null)
+
+    useEffect(() => {
+        return () => {
+            // Cancel any pending image load on unmount to prevent detached event listeners
+            if (imgRef.current) {
+                imgRef.current.src = ''
+            }
+        }
+    }, [])
 
     let email = user?.email
 
@@ -83,6 +93,7 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
             )}
             {gravatarUrl && gravatarLoaded !== false ? (
                 <img
+                    ref={imgRef}
                     className="absolute top-0 left-0 w-full h-full rounded-full"
                     src={gravatarUrl}
                     loading="lazy"
