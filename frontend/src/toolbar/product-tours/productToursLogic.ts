@@ -198,6 +198,9 @@ export const productToursLogic = kea<productToursLogicType>([
 
         // Sidebar transition state (hide highlights during animation)
         setSidebarTransitioning: (transitioning: boolean) => ({ transitioning }),
+
+        // Sidebar position toggle
+        toggleSidebarPosition: true,
     }),
 
     loaders(() => ({
@@ -305,6 +308,13 @@ export const productToursLogic = kea<productToursLogicType>([
             {
                 setLaunchedFromMainApp: (_, { value }) => value,
                 selectTour: (state, { id }) => (id === null ? false : state),
+            },
+        ],
+        sidebarPosition: [
+            'right' as 'left' | 'right',
+            { persist: true },
+            {
+                toggleSidebarPosition: (state) => (state === 'right' ? 'left' : 'right'),
             },
         ],
     }),
