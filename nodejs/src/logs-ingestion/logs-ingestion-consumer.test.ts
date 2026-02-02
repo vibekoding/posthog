@@ -12,7 +12,7 @@ import { closeHub, createHub } from '../../src/utils/db/hub'
 import { PostgresUse } from '../../src/utils/db/postgres'
 import { KAFKA_APP_METRICS_2 } from '../config/kafka-topics'
 import { parseJSON } from '../utils/json-parse'
-import { LogRecord, encodeLogRecords } from './log-record-avro'
+import { LogRecord, decodeLogRecords, encodeLogRecords } from './log-record-avro'
 import {
     LogsIngestionConsumer,
     logMessageDlqCounter,
@@ -170,6 +170,54 @@ describe('LogsIngestionConsumer', () => {
         ).backgroundTask
     }
 
+    // Helper function to get produced messages and decode Avro if needed
+    const getProducedKafkaMessages = async () => {
+        const producedMessages = mockProducerObserver.getProducedMessages()
+        const result = []
+
+        for (const batch of producedMessages) {
+            for (const message of batch.messages) {
+                try {
+                    // For app_metrics2 topic, try JSON parsing first
+                    if (batch.topic === KAFKA_APP_METRICS_2 && Buffer.isBuffer(message.value)) {
+                        const jsonValue = parseJSON(message.value.toString())
+                        result.push({
+                            ...message,
+                            topic: batch.topic,
+                            value: jsonValue,
+                            headers: message.headers,
+                        })
+                    } else if (Buffer.isBuffer(message.value)) {
+                        // For other topics, try Avro decoding
+                        const [_, decodedRecords] = await decodeLogRecords(message.value)
+                        result.push({
+                            ...message,
+                            topic: batch.topic,
+                            value: decodedRecords,
+                            headers: message.headers,
+                        })
+                    } else {
+                        // Keep non-buffer values as is
+                        result.push({
+                            ...message,
+                            topic: batch.topic,
+                            headers: message.headers,
+                        })
+                    }
+                } catch (error) {
+                    // If decoding fails, keep original value
+                    result.push({
+                        ...message,
+                        topic: batch.topic,
+                        headers: message.headers,
+                    })
+                }
+            }
+        }
+
+        return result
+    }
+
     describe('general', () => {
         it('should have the correct config', () => {
             expect(consumer['name']).toEqual('LogsIngestionConsumer')
@@ -203,7 +251,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            expect(forSnapshot(mockProducerObserver.getProducedKafkaMessages())).toMatchSnapshot()
+            expect(forSnapshot(mockProducerObserver.getProducedMessages())).toMatchSnapshot()
         })
 
         it('should process multiple log messages', async () => {
@@ -218,7 +266,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const producedMessages = mockProducerObserver.getProducedKafkaMessages()
+            const producedMessages = await getProducedKafkaMessages()
             expect(producedMessages).toHaveLength(3)
             expect(forSnapshot(producedMessages)).toMatchSnapshot()
         })
@@ -233,7 +281,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            expect(mockProducerObserver.getProducedKafkaMessages()).toHaveLength(0)
+            expect(await getProducedKafkaMessages()).toHaveLength(0)
         })
 
         it('should drop messages with invalid token', async () => {
@@ -244,7 +292,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            expect(mockProducerObserver.getProducedKafkaMessages()).toHaveLength(0)
+            expect(await getProducedKafkaMessages()).toHaveLength(0)
         })
 
         it('should preserve kafka message headers', async () => {
@@ -256,7 +304,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const producedMessages = mockProducerObserver.getProducedKafkaMessages()
+            const producedMessages = await getProducedKafkaMessages()
             expect(forSnapshot(producedMessages)).toMatchSnapshot()
         })
 
@@ -268,7 +316,7 @@ describe('LogsIngestionConsumer', () => {
             })
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
-            expect(forSnapshot(mockProducerObserver.getProducedKafkaMessages())).toMatchSnapshot()
+            expect(forSnapshot(await getProducedKafkaMessages())).toMatchSnapshot()
         })
 
         it('should handle parse errors gracefully', async () => {
@@ -309,7 +357,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const producedMessages = mockProducerObserver.getProducedKafkaMessages()
+            const producedMessages = await getProducedKafkaMessages()
             expect(producedMessages).toHaveLength(1)
             expect(producedMessages[0].topic).toBe('clickhouse_logs_test')
             expect(producedMessages[0].headers).toEqual({
@@ -460,7 +508,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const producedMessages = mockProducerObserver.getProducedKafkaMessages()
+            const producedMessages = await getProducedKafkaMessages()
             expect(producedMessages).toHaveLength(1)
             expect(producedMessages[0].topic).toBe('clickhouse_logs_test')
         })
@@ -480,7 +528,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const producedMessages = mockProducerObserver.getProducedKafkaMessages()
+            const producedMessages = await getProducedKafkaMessages()
             expect(producedMessages).toHaveLength(2)
 
             const team1Message = producedMessages.find((m) => m.headers?.team_id === team.id.toString())
@@ -585,9 +633,7 @@ describe('LogsIngestionConsumer', () => {
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
             // Filter to only the logs topic (excludes app_metrics2 messages)
-            const logsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === 'clickhouse_logs_test')
+            const logsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === 'clickhouse_logs_test')
             expect(logsMessages).toHaveLength(1)
             expect(bytesReceivedSpy).toHaveBeenCalledWith(3072)
             expect(bytesAllowedSpy).toHaveBeenCalledWith(1024)
@@ -606,7 +652,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            expect(mockProducerObserver.getProducedKafkaMessages()).toHaveLength(1)
+            expect(await getProducedKafkaMessages()).toHaveLength(1)
             expect(bytesReceivedSpy).toHaveBeenCalledWith(0)
             expect(recordsReceivedSpy).toHaveBeenCalledWith(0)
         })
@@ -971,9 +1017,7 @@ describe('LogsIngestionConsumer', () => {
         it('should produce metric with correct structure', async () => {
             await consumer['produceUsageMetric'](123, 'test_metric', 500, '2025-01-01 00:00:00.000')
 
-            const messages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const messages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             expect(messages).toHaveLength(1)
             const value = messages[0].value
@@ -990,9 +1034,7 @@ describe('LogsIngestionConsumer', () => {
         it('should not produce metric when count is zero', async () => {
             await consumer['produceUsageMetric'](123, 'test_metric', 0, '2025-01-01 00:00:00.000')
 
-            const messages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const messages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             expect(messages).toHaveLength(0)
         })
@@ -1016,9 +1058,7 @@ describe('LogsIngestionConsumer', () => {
 
             await consumer['emitUsageMetrics'](usageStats)
 
-            const messages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const messages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             expect(messages).toHaveLength(6)
 
@@ -1048,9 +1088,7 @@ describe('LogsIngestionConsumer', () => {
 
             await consumer['emitUsageMetrics'](usageStats)
 
-            const messages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const messages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             // Should only have 4 metrics (no dropped)
             expect(messages).toHaveLength(4)
@@ -1064,9 +1102,7 @@ describe('LogsIngestionConsumer', () => {
 
             await consumer['emitUsageMetrics'](usageStats)
 
-            const messages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const messages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             expect(messages).toHaveLength(0)
         })
@@ -1099,9 +1135,7 @@ describe('LogsIngestionConsumer', () => {
 
             await consumer['emitUsageMetrics'](usageStats)
 
-            const messages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const messages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             // 4 metrics per team (no dropped) = 8 total
             expect(messages).toHaveLength(8)
@@ -1134,9 +1168,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             expect(appMetricsMessages.length).toBeGreaterThan(0)
 
@@ -1161,9 +1193,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             const bytesIngestedMetric = appMetricsMessages.find((m) => {
                 const value = parseMetricValue(m.value)
@@ -1204,9 +1234,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             const bytesDroppedMetric = appMetricsMessages.find((m) => {
                 const value = parseMetricValue(m.value)
@@ -1237,9 +1265,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             const bytesIngestedMetric = appMetricsMessages.find((m) => {
                 const value = parseMetricValue(m.value)
@@ -1270,9 +1296,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             const team1Metrics = appMetricsMessages.filter((m) => {
                 const value = parseMetricValue(m.value)
@@ -1300,9 +1324,7 @@ describe('LogsIngestionConsumer', () => {
 
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = (await getProducedKafkaMessages()).filter((m) => m.topic === KAFKA_APP_METRICS_2)
 
             // Should not have bytes_dropped or records_dropped since nothing was dropped
             const droppedMetrics = appMetricsMessages.filter((m) => {
