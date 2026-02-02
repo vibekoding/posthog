@@ -162,6 +162,9 @@ export const productToursLogic = kea<productToursLogicType>([
 
         setEditorState: (state: EditorState) => ({ state }),
 
+        // Session recording consent
+        setSessionRecordingConsent: (consent: boolean) => ({ consent }),
+
         // Step actions
         addStep: (stepType: ProductTourStepType) => ({ stepType }),
         selectElement: (element: HTMLElement) => ({ element }),
@@ -305,6 +308,13 @@ export const productToursLogic = kea<productToursLogicType>([
             {
                 setLaunchedFromMainApp: (_, { value }) => value,
                 selectTour: (state, { id }) => (id === null ? false : state),
+            },
+        ],
+        sessionRecordingConsent: [
+            null as boolean | null,
+            { persist: true },
+            {
+                setSessionRecordingConsent: (_, { consent }) => consent,
             },
         ],
     }),
