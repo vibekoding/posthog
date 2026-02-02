@@ -876,9 +876,7 @@ describe('LogsIngestionConsumer', () => {
             await waitForBackgroundTasks(consumer.processKafkaBatch(messages))
 
             // Check that app_metrics were emitted for both teams
-            const appMetricsMessages = mockProducerObserver
-                .getProducedKafkaMessages()
-                .filter((m) => m.topic === KAFKA_APP_METRICS_2)
+            const appMetricsMessages = mockProducerObserver.getProducedKafkaMessagesForTopic(KAFKA_APP_METRICS_2)
 
             // Team1 should have bytes_received and bytes_dropped
             const team1Metrics = appMetricsMessages.filter((m) => m.value.team_id === team.id)
@@ -965,6 +963,11 @@ describe('LogsIngestionConsumer', () => {
         })
 
         it('should track dropped stats correctly', async () => {
+            // Set up rate limit that allows first message but not second
+            hub.LOGS_LIMITER_BUCKET_SIZE_KB = 1 // 1024 bytes
+            hub.LOGS_LIMITER_REFILL_RATE_KB_PER_SECOND = 0.001
+            hub.LOGS_LIMITER_TTL_SECONDS = 3600
+
             const messages = [
                 ...(await createKafkaMessages([createLogMessage()], {
                     token: team.api_token,
@@ -981,9 +984,13 @@ describe('LogsIngestionConsumer', () => {
             const parsed = await consumer['_parseKafkaBatch'](messages)
             const { rateLimiterAllowedMessages, rateLimiterDroppedMessages } =
                 await consumer['filterRateLimitedMessages'](parsed)
+            const usageStats = consumer['trackOutgoingTrafficAndBuildUsageStats'](
+                rateLimiterAllowedMessages,
+                rateLimiterDroppedMessages
+            )
 
-            expect(rateLimiterAllowedMessages).toHaveLength(1)
-            expect(rateLimiterDroppedMessages).toHaveLength(5)
+            expect(usageStats.get(team.id)!.bytesAllowed).toBe(512)
+            expect(usageStats.get(team.id)!.bytesDropped).toBe(2048)
         })
     })
 
