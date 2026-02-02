@@ -37,23 +37,6 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
     const [gravatarLoaded, setGravatarLoaded] = useState<boolean | undefined>()
     const imgRef = useRef<HTMLImageElement>(null)
 
-    useEffect(() => {
-        const controller = new AbortController()
-        const img = imgRef.current
-        if (img) {
-            const onLoad = (): void => setGravatarLoaded(true)
-            const onError = (): void => setGravatarLoaded(false)
-            img.addEventListener('load', onLoad, { signal: controller.signal })
-            img.addEventListener('error', onError, { signal: controller.signal })
-        }
-        return () => {
-            controller.abort()
-            if (img) {
-                img.src = ''
-            }
-        }
-    }, [gravatarUrl])
-
     let email = user?.email
 
     if (user) {
@@ -76,6 +59,23 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
             return `https://www.gravatar.com/avatar/${hash}?s=96&d=404`
         }
     }, [email, hedgehogProfile, name])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        const img = imgRef.current
+        if (img) {
+            const onLoad = (): void => setGravatarLoaded(true)
+            const onError = (): void => setGravatarLoaded(false)
+            img.addEventListener('load', onLoad, { signal: controller.signal })
+            img.addEventListener('error', onError, { signal: controller.signal })
+        }
+        return () => {
+            controller.abort()
+            if (img) {
+                img.src = ''
+            }
+        }
+    }, [gravatarUrl])
 
     const pictureComponent = (
         <span className={clsx('ProfilePicture ph-no-capture', size, className)} ref={ref}>
