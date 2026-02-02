@@ -65,13 +65,6 @@ TEAM_PRODUCT_SCHEMA = {
     "autocapture_exceptions_opt_in": pl.Boolean,
 }
 
-PRODUCT_EVENT_MAP = {
-    "session_recording_opt_in": ("$snapshot", "session_recording"),
-    "surveys_opt_in": ("survey sent", "surveys"),
-    "heatmaps_opt_in": ("$heatmap", "heatmaps"),
-    "autocapture_exceptions_opt_in": ("$exception", "autocapture_exceptions"),
-}
-
 
 def build_team_product_df(org_ids: list[str]) -> pl.DataFrame:
     """Fetch team-level product flags from ClickHouse ETL table for the given orgs."""
