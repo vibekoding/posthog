@@ -118,7 +118,7 @@ pub async fn get_pool_with_config(url: &str, config: PoolConfig) -> Result<PgPoo
         });
     }
 
-    options.connect(url).await
+    options.connect_lazy(url)
 }
 
 #[async_trait]
