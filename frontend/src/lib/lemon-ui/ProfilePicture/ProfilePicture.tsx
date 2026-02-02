@@ -64,6 +64,14 @@ export const ProfilePicture = React.forwardRef<HTMLSpanElement, ProfilePicturePr
         const controller = new AbortController()
         const img = imgRef.current
         if (img) {
+            // Check if already loaded before attaching listeners
+            if (img.complete) {
+                if (img.naturalHeight !== 0) {
+                    setGravatarLoaded(true)
+                } else {
+                    setGravatarLoaded(false)
+                }
+            }
             const onLoad = (): void => setGravatarLoaded(true)
             const onError = (): void => setGravatarLoaded(false)
             img.addEventListener('load', onLoad, { signal: controller.signal })
